@@ -8,6 +8,7 @@ from ttls.client import (
     TWINKLY_RETURN_CODE,
     TWINKLY_RETURN_CODE_OK,
     Twinkly,
+    TwinklyError,
     TwinklyMusic,
 )
 
@@ -81,6 +82,18 @@ class TestTwinklyMusicDongle(unittest.IsolatedAsyncioTestCase):
             await client.set_music_mode(len(TWINKLY_MUSIC_MOODS))
         with self.assertRaises(ValueError):
             await client.set_music_mode(0, -2)
+        with self.assertRaises(ValueError):
+            await client.set_music_mode(2, 4)  # Ambient has 4 effects
+
+    async def test_set_music_mode_error(self):
+        client = TwinklyMusicRecorder(host="192.0.2.1")
+
+        async def fail(endpoint: str, **kwargs) -> Any:
+            return {TWINKLY_RETURN_CODE: TWINKLY_RETURN_CODE_OK + 1}
+
+        client._post = fail
+        with self.assertRaises(TwinklyError):
+            await client.set_music_mode(4)
 
     async def test_get_music_mode(self):
         mode = {"mode": "v2", "config": {"mood_index": 5, "effect_index": -1}, **OK}

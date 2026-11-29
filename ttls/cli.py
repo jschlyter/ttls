@@ -160,10 +160,13 @@ async def command_music(t: Twinkly, args: argparse.Namespace):
 
 
 async def command_music_mood(t: TwinklyMusic, args: argparse.Namespace):
-    if args.mood is None:
+    if args.mood is None and args.effect is None:
         return await t.get_music_mode()
-    mood = TWINKLY_MUSIC_MOODS.index(args.mood) if args.mood in TWINKLY_MUSIC_MOODS else int(args.mood)
-    return await t.set_music_mode(mood, args.effect)
+    if args.mood is None:  # only an effect: keep the current mood
+        mood = (await t.get_music_mode())["config"]["mood_index"]
+    else:
+        mood = TWINKLY_MUSIC_MOODS.index(args.mood) if args.mood in TWINKLY_MUSIC_MOODS else int(args.mood)
+    return await t.set_music_mode(mood, -1 if args.effect is None else args.effect)
 
 
 async def main_loop() -> None:
@@ -317,7 +320,7 @@ async def main_loop() -> None:
         "--mood", metavar="mood", help=f"Mood index or name: {', '.join(TWINKLY_MUSIC_MOODS)}"
     )
     parser_music_mood.add_argument(
-        "--effect", metavar="index", type=int, default=-1, help="Effect index within the mood (-1 = shuffle)"
+        "--effect", metavar="index", type=int, help="Effect index within the mood (-1 = shuffle, the default)"
     )
     parser_music_mood.set_defaults(func=command_music_mood, client=TwinklyMusic)
 

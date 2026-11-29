@@ -676,10 +676,14 @@ class TwinklyMusic(Twinkly):
         """Set mood (index in TWINKLY_MUSIC_MOODS) and effect (index in the mood, -1 = shuffle)."""
         if not 0 <= mood_index < len(TWINKLY_MUSIC_MOODS):
             raise ValueError("Invalid mood index")
-        if effect_index < -1:
+        # Both mappings have the same number of effects per mood
+        effects = TWINKLY_MUSIC_MOOD_EFFECTS["2d"][TWINKLY_MUSIC_MOODS[mood_index]]
+        if not -1 <= effect_index < len(effects):
             raise ValueError("Invalid effect index")
-        return await self._post(
-            "music/mode", json={"mode": "v2", "config": {"mood_index": mood_index, "effect_index": effect_index}}
+        return self._valid_response(
+            await self._post(
+                "music/mode", json={"mode": "v2", "config": {"mood_index": mood_index, "effect_index": effect_index}}
+            )
         )
 
     async def get_music_config(self) -> Any:
