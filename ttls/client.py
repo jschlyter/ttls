@@ -59,6 +59,7 @@ TWINKLY_MODES = [
     "off",
     "playlist",
     "rt",
+    "musicreactive",
 ]
 RT_PAYLOAD_MAX_LIGHTS = 300
 
@@ -97,6 +98,40 @@ TWINKLY_MUSIC_DRIVERS_UNOFFICIAL = {
 TWINKLY_MUSIC_DRIVERS = {
     **TWINKLY_MUSIC_DRIVERS_OFFICIAL,
     **TWINKLY_MUSIC_DRIVERS_UNOFFICIAL,
+}
+
+# Moods of the Twinkly Music dongle (TMD01USB), index = mood_index in /xmusic/v1/music/mode
+TWINKLY_MUSIC_MOODS = ["Dance", "Classic", "Ambient", "Fluo", "Chillout", "Pop"]
+
+# Effects per mood, list index = effect_index (-1 = shuffle). The effect played depends on the
+# mapping of the lights ("2d" or "linear", see effectsuperset_name in music/effects/current).
+# Names as shown in the Twinkly app; "" = a slot the app does not show.
+TWINKLY_MUSIC_MOOD_EFFECTS = {
+    "2d": {
+        "Dance": ["Nova", "Omega", "Diamond Weave", "Oscillator", "", "March", "Psyco March", "Chevron"],
+        "Classic": ["Candy Line", "Swirl", "Weave", "Fizz", "Vu Meter", "Radiate", "Diamond Twist", "Psyco Sparkle"],
+        "Ambient": ["Sparkles", "Tranquil", "Sparkles", "Plasma"],
+        "Fluo": ["Psychedelica", "Vu Fluo", "Crossover", "Amplify", "", "Zip", "", "Sunray"],
+        "Chillout": ["Sparkles", "Bubbles", "Psyco Sparkles", "Nova"],
+        "Pop": ["BPM Hue", "Vu Freq", "Bounce", "Angel Fade", "", "Clockwork", "Signal", "Oscillator"],
+    },
+    "linear": {
+        "Dance": ["Nova", "Vib Line", "Chase", "Oscillator", "", "Vu Line", "Vu Freq", "Crossover"],
+        "Classic": [
+            "Candy Line",
+            "Emanate",
+            "Tabular",
+            "Fizz",
+            "Vu Meter",
+            "Psychedelica",
+            "Diamond Twist",
+            "Psyco Sparkle",
+        ],
+        "Ambient": ["Sparkles", "Tabular", "Space", "Plasma"],
+        "Fluo": ["Psychedelica", "Vu Freq", "Crossover", "Angel Fade", "Psychedelica", "Zip", "Crossover", "Sunray"],
+        "Chillout": ["Psyco Sparkles", "Fizz", "Psyco Dots", "Bundle"],
+        "Pop": ["Hue Wipe", "Vu Line", "Bounce", "Angel Fade", "BPM Hue", "Clockwork", "Psychedelica", "Oscillator"],
+    },
 }
 
 TWINKLY_RETURN_CODE = "code"
@@ -493,6 +528,23 @@ class Twinkly:
     async def music_off(self) -> Any:
         return await self._post("music/enabled", json={"enabled": 0})
 
+    async def get_music_enabled(self) -> Any:
+        """Get the music settings of the lights.
+
+        {"enabled": 1, "active": 1, "mode": "auto", "auto_mode": "effectsets",
+         "effectsets_config": {"auto_switch": 1, "auto_mood": 1}, "code": 1000}
+        enabled = the lights follow music (the music switch in the app), active = music is coming in.
+        """
+        return self._valid_response(await self._get("music/enabled"))
+
+    async def get_current_music_effect(self) -> Any:
+        """Get the music mood and effect the lights are playing.
+
+        {"effectsuperset_name": "2d", "mood": "pop", "mood_index": 5, "effect_idx": -1, ...}
+        The mood is set on the Twinkly Music dongle, see TwinklyMusic.set_music_mode().
+        """
+        return self._valid_response(await self._get("music/effects/current"))
+
     async def get_music_drivers(self) -> Any:
         """
         This endpoint is not currently used by the Twinkly app, but was discovered through
@@ -596,6 +648,51 @@ class Twinkly:
             _LOGGER.debug("Twinkly response: %s", response)
             return response
         raise TwinklyError(f"Invalid response from Twinkly: {response}")
+
+
+class TwinklyMusic(Twinkly):
+    """Twinkly Music dongle (TMD01USB).
+
+    The dongle listens to the music and drives all lights that follow music. It has its own local API
+    under /xmusic/v1, with the same login as the lights. Mood and effect are set here, not on the lights.
+    """
+
+    @property
+    def base(self) -> str:
+        if self._api_version is None:
+            raise ValueError("api version isn't set")
+        return f"http://{self.host}/xmusic/v{self._api_version}"
+
+    async def interview(self, force: bool | None = False) -> None:
+        # The dongle has no LED mode, only details.
+        if len(self._details) == 0 or force:
+            self._details = await self.get_details()
+
+    async def get_music_mode(self) -> Any:
+        """Get mood and effect: {"mode": "v2", "config": {"mood_index": 5, "effect_index": -1}, "code": 1000}"""
+        return self._valid_response(await self._get("music/mode"))
+
+    async def set_music_mode(self, mood_index: int, effect_index: int = -1) -> Any:
+        """Set mood (index in TWINKLY_MUSIC_MOODS) and effect (index in the mood, -1 = shuffle)."""
+        if not 0 <= mood_index < len(TWINKLY_MUSIC_MOODS):
+            raise ValueError("Invalid mood index")
+        # Both mappings have the same number of effects per mood
+        effects = TWINKLY_MUSIC_MOOD_EFFECTS["2d"][TWINKLY_MUSIC_MOODS[mood_index]]
+        if not -1 <= effect_index < len(effects):
+            raise ValueError("Invalid effect index")
+        return self._valid_response(
+            await self._post(
+                "music/mode", json={"mode": "v2", "config": {"mood_index": mood_index, "effect_index": effect_index}}
+            )
+        )
+
+    async def get_music_config(self) -> Any:
+        """Get the music configuration: auto_mood_mode, mood_index, effect_index, moods_number, ..."""
+        return self._valid_response(await self._get("music/config"))
+
+    async def get_mic_enabled(self) -> Any:
+        """Get the microphone state: {"mic_enabled": 1, "code": 1000}"""
+        return self._valid_response(await self._get("music/mic_enabled"))
 
 
 class TwinklyError(ValueError):

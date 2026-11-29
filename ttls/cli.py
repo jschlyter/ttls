@@ -38,7 +38,9 @@ from .client import (
     TWINKLY_MUSIC_DRIVERS,
     TWINKLY_MUSIC_DRIVERS_OFFICIAL,
     TWINKLY_MUSIC_DRIVERS_UNOFFICIAL,
+    TWINKLY_MUSIC_MOODS,
     Twinkly,
+    TwinklyMusic,
 )
 from .colours import TwinklyColour
 
@@ -140,6 +142,10 @@ async def command_music(t: Twinkly, args: argparse.Namespace):
         return await t.next_music_driver()
     elif args.prev:
         return await t.previous_music_driver()
+    elif args.status:
+        return await t.get_music_enabled()
+    elif args.effect:
+        return await t.get_current_music_effect()
     elif args.current:
         return await t.get_current_music_driver()
     elif args.driver:
@@ -151,6 +157,16 @@ async def command_music(t: Twinkly, args: argparse.Namespace):
             return TWINKLY_MUSIC_DRIVERS_OFFICIAL
         elif args.list == "unofficial":
             return TWINKLY_MUSIC_DRIVERS_UNOFFICIAL
+
+
+async def command_music_mood(t: TwinklyMusic, args: argparse.Namespace):
+    if args.mood is None and args.effect is None:
+        return await t.get_music_mode()
+    if args.mood is None:  # only an effect: keep the current mood
+        mood = (await t.get_music_mode())["config"]["mood_index"]
+    else:
+        mood = TWINKLY_MUSIC_MOODS.index(args.mood) if args.mood in TWINKLY_MUSIC_MOODS else int(args.mood)
+    return await t.set_music_mode(mood, -1 if args.effect is None else args.effect)
 
 
 async def main_loop() -> None:
@@ -266,6 +282,16 @@ async def main_loop() -> None:
         help="Select previous official music driver",
     )
     parser_music.add_argument(
+        "--status",
+        action="store_true",
+        help="Get the music settings of the lights (enabled = follow music)",
+    )
+    parser_music.add_argument(
+        "--effect",
+        action="store_true",
+        help="Get the music mood and effect the lights are playing",
+    )
+    parser_music.add_argument(
         "--current",
         action="store_true",
         help="Get the current music driver",
@@ -287,12 +313,23 @@ async def main_loop() -> None:
     )
     parser_music.set_defaults(func=command_music)
 
+    parser_music_mood = subparsers.add_parser(
+        "music-mood", help="Get or set mood and effect on a Twinkly Music dongle (use the dongle's address)"
+    )
+    parser_music_mood.add_argument(
+        "--mood", metavar="mood", help=f"Mood index or name: {', '.join(TWINKLY_MUSIC_MOODS)}"
+    )
+    parser_music_mood.add_argument(
+        "--effect", metavar="index", type=int, help="Effect index within the mood (-1 = shuffle, the default)"
+    )
+    parser_music_mood.set_defaults(func=command_music_mood, client=TwinklyMusic)
+
     args = parser.parse_args()
 
     if args.debug:
         logging.basicConfig(level=logging.DEBUG)
 
-    t = Twinkly(host=args.host)
+    t = getattr(args, "client", Twinkly)(host=args.host)
 
     try:
         res = await args.func(t, args)
